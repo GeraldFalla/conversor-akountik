@@ -38,3 +38,6 @@ AJUSTE MULTIMONEDA (diciembre 2026):
 - Los caracteres no compatibles con Akountik (€, comillas tipográficas, guiones largos) se convierten en vez de bloquear la exportación.
 - El diagnóstico .txt vuelve a tener saltos de línea reales.
 - Se eliminó check.js (copia desactualizada del script).
+
+- El detector multimoneda también reconoce encabezados de saldo inicial con moneda (SALDO ANTERIOR USD/EUR, Saldo inicial, Opening/Beginning balance). Validado con extracto Bancolombia unificado de octubre 2026: USD 31 movimientos (cargos 123,705.00 / abonos 202,076.33) y EUR 46 movimientos (cargos 2,241,302.19 / abonos 1,962,437.68), coincidentes con los totales del banco.
+- Bankinter: la pantalla de posición de cuentas (ALIAS / IBAN / SALDO) se reconoce como consulta sin movimientos y muestra el saldo de cada cuenta. Para exportar a Akountik se necesita el extracto de movimientos.

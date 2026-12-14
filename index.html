@@ -107,7 +107,9 @@ function extractBankinterInfo(text){
  const balance=(flat.match(/([\d.]+,\d{2})\s+(EUR|USD)\b/i)||[]);
  const company=(flat.match(/\bEmpresa\s+(.+?)\s+Usuario\b/i)||[])[1]||'';
  const user=(flat.match(/\bUsuario\s+(.+?)\s+Fecha y hora\b/i)||[])[1]||'';
- return {accountType,iban,balance:balance[1]||'',currency:balance[2]||'',company,user,empty:/NO SE HAN ENCONTRADO RESULTADOS/i.test(flat)};
+ const accounts=[...flat.matchAll(/\bCC\s+(EUROS\s+NO\s+RESIDENT|STD\s+NO\s+RES\s+USA)\s+([\d.]+,\d{2})\s+(EUR|USD)\b/gi)].map(m=>`CC ${m[1]} · Saldo ${m[2]} ${m[3]}`);
+ // La pantalla "Cuentas Corrientes / ALIAS / IBAN / SALDO" solo trae saldos: consulta válida sin movimientos.
+ return {accountType,iban,balance:balance[1]||'',currency:balance[2]||'',company,user,accounts,empty:/NO SE HAN ENCONTRADO RESULTADOS/i.test(flat)||/ALIAS\s*\/\s*IBAN\s+SALDO/i.test(flat)};
 }
 function detect(t){
  let u=t.toUpperCase();
@@ -1361,11 +1363,11 @@ function parse(text,bank,yearOverride){
 const CURRENCIES={USD:/\b(?:USD|US\$|D[ÓO]LAR(?:ES)?|DOLLARS?)\b/i,EUR:/\b(?:EUR|EUROS?)\b|€/i,GBP:/\b(?:GBP|LIBRAS?|POUNDS?)\b/i,CHF:/\b(?:CHF|FRANCOS?)\b/i,CAD:/\bCAD\b/i,COP:/\b(?:COP|PESOS\s+COLOMBIANOS)\b/i,MXN:/\bMXN\b/i};
 function currencyMarker(line){
  if(/^\d{1,2}[\/.\-]\d{1,2}|^\d{1,2}[\s\-][A-Z]{3}\b/i.test(line))return null; // filas de movimientos
- if(!/\b(?:MONEDA|DIVISA|CURRENCY|IBAN)\b|\b(?:CUENTA|ACCOUNT)\b.*(?:N[º°O.]|NUMBER|N[ÚU]MERO|#|\d{6,})/i.test(line))return null;
+ if(!/\b(?:MONEDA|DIVISA|CURRENCY|IBAN|SALDO\s+(?:ANTERIOR|INICIAL)|(?:OPENING|BEGINNING|PREVIOUS)\s+BALANCE)\b|\b(?:CUENTA|ACCOUNT)\b.*(?:N[º°O.]|NUMBER|N[ÚU]MERO|#|\d{6,})/i.test(line))return null;
  const found=Object.keys(CURRENCIES).filter(k=>CURRENCIES[k].test(line));
  if(found.length!==1)return null;
  // firma = palabras clave del encabezado; una descripción que menciona otra moneda no tiene la misma forma
- const sig=['MONEDA','DIVISA','CURRENCY','IBAN','CUENTA','ACCOUNT'].filter(w=>new RegExp('\\b'+w+'\\b','i').test(line)).join(',');
+ const sig=['MONEDA','DIVISA','CURRENCY','IBAN','CUENTA','ACCOUNT','SALDO\\s+(?:ANTERIOR|INICIAL)','(?:OPENING|BEGINNING|PREVIOUS)\\s+BALANCE'].filter(w=>new RegExp('\\b'+w+'\\b','i').test(line)).join(',');
  return {c:found[0],sig};
 }
 function currencySections(text){
@@ -1458,7 +1460,7 @@ $('files').addEventListener('change',async e=>{
   const multi=splitByCurrency(text,bank,rows,bank==='Banco de Bogotá Miami'&&fileYear?fileYear:yearOf(text));rows=multi.rows;if(multi.note)diagnostics.push('ARCHIVO: '+file.name+'\n'+multi.note);
   rows.forEach(r=>{r.file=file.name;all.push(r)});
   let deb=rows.reduce((a,r)=>a+(Number(r.debit)||0),0),cred=rows.reduce((a,r)=>a+(Number(r.credit)||0),0);
-  summaries.push({file:file.name,bank,count:rows.length,debit:deb,credit:cred,status:rows.length?'Pendiente de conciliación'+(multi.note?' · '+multi.note:''):(bankinterEmpty?'Formato reconocido; consulta sin movimientos':'No reconocido / sin movimientos')+(bankinterInfo&&bankinterEmpty?' · '+bankinterInfo.accountType+' · Saldo '+bankinterInfo.balance+' '+bankinterInfo.currency:'')});
+  summaries.push({file:file.name,bank,count:rows.length,debit:deb,credit:cred,status:rows.length?'Pendiente de conciliación'+(multi.note?' · '+multi.note:''):(bankinterEmpty?'Formato reconocido; consulta sin movimientos':'No reconocido / sin movimientos')+(bankinterInfo&&bankinterEmpty?' · '+(bankinterInfo.accounts.length?bankinterInfo.accounts.join(' · ')+' · Para Akountik descarga el extracto de movimientos de cada cuenta':bankinterInfo.accountType+' · Saldo '+bankinterInfo.balance+' '+bankinterInfo.currency):'')});
   if(!rows.length&&!bankinterEmpty)all.push({file:file.name,bank,date:'',desc:'No se detectaron movimientos con las reglas actuales. Revisar estructura o formato escaneado.',ref:'',debit:'',credit:'',state:'No reconocido'});
  }catch(err){summaries.push({file:file.name,bank:'Error',count:0,debit:0,credit:0,status:err.message});all.push({file:file.name,bank:'Error',date:'',desc:err.message,ref:'',debit:'',credit:'',state:'Error'})}}
  render();let valid=all.filter(x=>x.date).length,review=all.filter(x=>!x.date||String(x.state||'').includes('Revisión manual')||String(x.state||'').toLowerCase().includes('error')||String(x.state||'').toLowerCase().includes('no reconocido')).length;
