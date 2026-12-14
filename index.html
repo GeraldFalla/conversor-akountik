@@ -612,7 +612,7 @@ function parseCitiAccountInquiry(lines,y){
   const ref=/^(NONREF|N\/A|NONE)$/i.test(bankRef)?(customerRef||''):bankRef;
   const date=dateISO(m[7],y);
   const currency=m[5].toUpperCase();
-  out.push(make(date,narrative,ref,signed<0?Math.abs(signed):'',signed>0?signed:'',`Citibank Account Inquiry ${currency}`,'Detectado'));
+  out.push(Object.assign(make(date,narrative,ref,signed<0?Math.abs(signed):'',signed>0?signed:'',`Citibank Account Inquiry ${currency}`,'Detectado'),{currency}));
   i+=continuation.length;
  }
  return out;
@@ -722,7 +722,7 @@ function parseSantanderInternational(lines,y){
      /^(Continúa|Por favor|Detalle|Movimientos|Análisis económico|Información importante)/i.test(counterparty))counterparty='';
   const desc=clean(descLine+(counterparty?' - '+counterparty:''));
   const ref=(descLine.match(/\bFT\d{10,}\b/i)||[])[0]||'';
-  out.push(make(dateOut(m[3]),desc,ref,debit>0?debit:'',credit>0?credit:'','Santander International','Detectado'));
+  out.push(Object.assign(make(dateOut(m[3]),desc,ref,debit>0?debit:'',credit>0?credit:'',`Santander International ${m[1].toUpperCase()}`,'Detectado'),{currency:m[1].toUpperCase()}));
  }
  return out;
 }
@@ -1443,14 +1443,26 @@ function akountikAmount(value){
  if(!Number.isFinite(n))return '0';
  return String(Number(n.toFixed(2)));
 }
+// Akountik importa una cuenta por archivo: si hay varias monedas (p. ej. cuenta EUR y USD en un mismo PDF), se genera un archivo por moneda.
 $('xls').onclick=()=>{
+ const groups={};
+ for(const r of all){if(r.date)(groups[r.currency||'']??=[]).push(r)}
+ const keys=Object.keys(groups);
+ try{for(const k of keys)download(akountikFile(groups[k]),keys.length>1?`Akountik_Extractos_${k||'SIN_MONEDA'}.xls`:'Akountik_Extractos.xls')}
+ catch(err){$('status').className='status warn';$('status').textContent='No se pudo generar el archivo Akountik: '+err.message;return}
+ if(keys.length>1){$('status').className='status ok';$('status').textContent=`Se generaron ${keys.length} archivos Akountik, uno por moneda: ${keys.map(k=>k||'sin moneda').join(', ')}. Si el navegador lo pregunta, permite las descargas múltiples.`}
+};
+function latin1(s){
+ const map={'€':'EUR','—':'-','–':'-','‘':"'",'’':"'",'“':'"','”':'"','•':'-','…':'...','−':'-'};
+ return [...String(s)].map(ch=>ch.charCodeAt(0)<=255?ch:(map[ch]??(ch.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x00-\xff]/g,'')||'?'))).join('');
+}
+function akountikFile(rows){
  const lines=[['Fecha','Descripción','Número de Referencia','Débito','Crédito'].join('\t')];
- for(const r of all){
-   if(!r.date)continue;
+ for(const r of rows){
    lines.push([
      akountikDate(r.date),
-     esc(r.desc),
-     esc(r.ref),
+     latin1(esc(r.desc)),
+     latin1(esc(r.ref)),
      akountikAmount(r.debit),
      akountikAmount(r.credit)
    ].join('\t'));
@@ -1461,10 +1473,10 @@ $('xls').onclick=()=>{
    if(code>255)throw new Error('El archivo contiene un carácter no compatible con el formato Akountik');
    return code;
  }));
- download(new Blob([bytes],{type:'application/vnd.ms-excel'}),'Akountik_Extractos.xls');
-};
+ return new Blob([bytes],{type:'application/vnd.ms-excel'});
+}
 $('csv').onclick=()=>{let lines=[['Archivo','Banco','Fecha','Descripción','Referencia','Débito','Crédito','Estado'].join(';')];for(let r of all)lines.push([r.file,r.bank,r.date,r.desc,r.ref,moneyfmt(r.debit),moneyfmt(r.credit),r.state].map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';'));download(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}),'Revision_Akountik.csv')};
-$('debug').onclick=()=>download(new Blob([diagnostics.join('\\n\\n====================\\n\\n')],{type:'text/plain;charset=utf-8'}),'Diagnostico_PDF_Akountik.txt');
+$('debug').onclick=()=>download(new Blob([diagnostics.join('\n\n====================\n\n')],{type:'text/plain;charset=utf-8'}),'Diagnostico_PDF_Akountik.txt');
 $('saveProfile').addEventListener('click',()=>{
  const name=$('profileName').value.trim(),matchText=$('profileMatch').value.trim(),debitWords=words($('profileDebit').value),creditWords=words($('profileCredit').value),headerMap=Object.fromEntries($('profileHeaders').value.split(',').map(x=>x.split('=')).filter(x=>x.length===2).map(([k,v])=>[normHead(k).replace(/ /g,''),v.trim()]));
  if(!name||!matchText||!debitWords.length||!creditWords.length){$('profileStatus').className='status warn';$('profileStatus').textContent='Completa el nombre, el texto distintivo y las palabras de débito y crédito.';return}
@@ -1475,5 +1487,5 @@ $('exportProfiles').addEventListener('click',()=>download(new Blob([JSON.stringi
 $('importProfiles').addEventListener('click',()=>$('profileFile').click());
 $('profileFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const data=JSON.parse(await f.text()),incoming=Array.isArray(data)?data:data.profiles;if(!Array.isArray(incoming))throw new Error('El JSON no contiene una lista de reglas.');for(const p of incoming){if(!p.name||!p.matchText||!Array.isArray(p.debitWords)||!Array.isArray(p.creditWords))throw new Error('Una regla tiene campos incompletos.')}const merged=[...profiles];for(const p of incoming){const i=merged.findIndex(x=>x.matchText.toLowerCase()===p.matchText.toLowerCase());if(i>=0)merged[i]=p;else merged.push(p)}profiles=merged;saveProfiles();$('profileStatus').className='status ok';$('profileStatus').textContent='Reglas importadas correctamente: '+incoming.length+'.'}catch(err){$('profileStatus').className='status err';$('profileStatus').textContent='No se pudieron importar las reglas: '+err.message}e.target.value=''});
 renderProfiles();
-function download(blob,name){let a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
+function download(blob,name){let a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 </script></body></html>
