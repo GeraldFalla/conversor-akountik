@@ -1355,6 +1355,38 @@ function parse(text,bank,yearOverride){
  // No se eliminan movimientos repetidos: dos operaciones iguales pueden ser legítimas.
  return r;
 }
+// Separación multimoneda común a todos los lectores: un PDF puede traer varias cuentas
+// (p. ej. EUR y USD). Se detectan encabezados de cuenta con moneda y cada sección se lee
+// con el mismo lector. Solo se acepta si cantidad e importes coinciden con la lectura completa.
+const CURRENCIES={USD:/\b(?:USD|US\$|D[ÓO]LAR(?:ES)?|DOLLARS?)\b/i,EUR:/\b(?:EUR|EUROS?)\b|€/i,GBP:/\b(?:GBP|LIBRAS?|POUNDS?)\b/i,CHF:/\b(?:CHF|FRANCOS?)\b/i,CAD:/\bCAD\b/i,COP:/\b(?:COP|PESOS\s+COLOMBIANOS)\b/i,MXN:/\bMXN\b/i};
+function currencyMarker(line){
+ if(/^\d{1,2}[\/.\-]\d{1,2}|^\d{1,2}[\s\-][A-Z]{3}\b/i.test(line))return null; // filas de movimientos
+ if(!/\b(?:MONEDA|DIVISA|CURRENCY|IBAN)\b|\b(?:CUENTA|ACCOUNT)\b.*(?:N[º°O.]|NUMBER|N[ÚU]MERO|#|\d{6,})/i.test(line))return null;
+ const found=Object.keys(CURRENCIES).filter(k=>CURRENCIES[k].test(line));
+ if(found.length!==1)return null;
+ // firma = palabras clave del encabezado; una descripción que menciona otra moneda no tiene la misma forma
+ const sig=['MONEDA','DIVISA','CURRENCY','IBAN','CUENTA','ACCOUNT'].filter(w=>new RegExp('\\b'+w+'\\b','i').test(line)).join(',');
+ return {c:found[0],sig};
+}
+function currencySections(text){
+ const lines=text.split('\n'),parts=[];let cur=null,buf=[],sig=null;
+ for(const l of lines){const mk=currencyMarker(l);if(mk&&sig===null)sig=mk.sig;const c=mk&&mk.sig===sig?mk.c:null;if(c&&c!==cur){if(cur)parts.push({currency:cur,text:buf.join('\n')});else if(buf.length)parts.head=buf.join('\n');cur=c;buf=[]}buf.push(l)}
+ if(cur)parts.push({currency:cur,text:buf.join('\n')});
+ if(new Set(parts.map(x=>x.currency)).size<2)return null;
+ if(parts.head)parts[0].text=parts.head+'\n'+parts[0].text; // encabezado general va con la primera cuenta
+ return parts;
+}
+function splitByCurrency(text,bank,rows,year){
+ if(!rows.length||rows.some(r=>r.currency))return {rows,note:''};
+ const parts=currencySections(text);if(!parts)return {rows,note:''};
+ const sum=(rs,k)=>Math.round(rs.reduce((a,r)=>a+(Number(r[k])||0),0)*100);
+ const split=parts.flatMap(pt=>parse(pt.text,bank,year).map(r=>Object.assign(r,{currency:pt.currency,bank:r.bank+' '+pt.currency})));
+ const names=[...new Set(parts.map(x=>x.currency))].join(', ');
+ if(split.length!==rows.length||sum(split,'debit')!==sum(rows,'debit')||sum(split,'credit')!==sum(rows,'credit'))
+  return {rows,note:`ALERTA MULTIMONEDA: el PDF parece tener cuentas en ${names}, pero la lectura por secciones no coincide con la lectura completa (${split.length} vs ${rows.length} movimientos). Se exporta en un solo archivo; revisar manualmente.`};
+ const count=c=>split.filter(r=>r.currency===c).length;
+ return {rows:split,note:'MULTIMONEDA: '+[...new Set(parts.map(x=>x.currency))].map(c=>`${c} ${count(c)} movimiento(s)`).join(' · ')};
+}
 function moneyfmt(n){return n===''||n==null?'0':Number(n).toFixed(2)}
 function esc(s){return String(s??'').replace(/[\t\r\n]+/g,' ').trim()}
 function render(){
@@ -1423,9 +1455,10 @@ $('files').addEventListener('change',async e=>{
    try{text=await ocrPdf(pdf);usedOcr=true;bank=detect(text);rows=parse(text,bank);if(!rows.length&&bank==='Formato no identificado')rows=parseUniversal(text.split(/\r?\n/).map(clean).filter(Boolean),bank,yearOf(text));}catch(ocrErr){diagnostics.push('OCR: '+ocrErr.message)}
   }
   diagnostics.push('ARCHIVO: '+file.name+'\nFORMATO: '+bank+'\nOCR: '+(usedOcr?'Sí':'No')+'\nPÁGINAS DE MOVIMIENTOS: '+(bank==='Citibank Colombia Cycle Statement'?'lectura de todas las páginas; conciliación contra el resumen del extracto':bank==='Banco de Bogotá Miami'?'1 a 7; página 1: solo tabla inferior; página 7: excluye fila TOTAL':bank==='Davivienda Internacional'?'1 a 3; excluye saldos de arrastre, totales y resúmenes':bank==='Bankinter'?'consulta de cuenta; sin movimientos cuando el PDF informa que no se han encontrado resultados':'según lector')+'\n'+(bankinterInfo?'DATOS DE CUENTA BANKINTER (CONTROL, NO SON MOVIMIENTOS):\nTipo: '+bankinterInfo.accountType+'\nIBAN: '+bankinterInfo.iban+'\nSaldo: '+bankinterInfo.balance+' '+bankinterInfo.currency+'\nEmpresa: '+bankinterInfo.company+'\nUsuario: '+bankinterInfo.user+'\nConsulta sin resultados: '+(bankinterEmpty?'Sí':'No')+'\n':'')+text+(controlText?'\n\nRESUMEN DE CONTROL (NO IMPORTADO):\n'+controlText+'\n'+controlCheck:''));
+  const multi=splitByCurrency(text,bank,rows,bank==='Banco de Bogotá Miami'&&fileYear?fileYear:yearOf(text));rows=multi.rows;if(multi.note)diagnostics.push('ARCHIVO: '+file.name+'\n'+multi.note);
   rows.forEach(r=>{r.file=file.name;all.push(r)});
   let deb=rows.reduce((a,r)=>a+(Number(r.debit)||0),0),cred=rows.reduce((a,r)=>a+(Number(r.credit)||0),0);
-  summaries.push({file:file.name,bank,count:rows.length,debit:deb,credit:cred,status:rows.length?'Pendiente de conciliación':(bankinterEmpty?'Formato reconocido; consulta sin movimientos':'No reconocido / sin movimientos')+(bankinterInfo&&bankinterEmpty?' · '+bankinterInfo.accountType+' · Saldo '+bankinterInfo.balance+' '+bankinterInfo.currency:'')});
+  summaries.push({file:file.name,bank,count:rows.length,debit:deb,credit:cred,status:rows.length?'Pendiente de conciliación'+(multi.note?' · '+multi.note:''):(bankinterEmpty?'Formato reconocido; consulta sin movimientos':'No reconocido / sin movimientos')+(bankinterInfo&&bankinterEmpty?' · '+bankinterInfo.accountType+' · Saldo '+bankinterInfo.balance+' '+bankinterInfo.currency:'')});
   if(!rows.length&&!bankinterEmpty)all.push({file:file.name,bank,date:'',desc:'No se detectaron movimientos con las reglas actuales. Revisar estructura o formato escaneado.',ref:'',debit:'',credit:'',state:'No reconocido'});
  }catch(err){summaries.push({file:file.name,bank:'Error',count:0,debit:0,credit:0,status:err.message});all.push({file:file.name,bank:'Error',date:'',desc:err.message,ref:'',debit:'',credit:'',state:'Error'})}}
  render();let valid=all.filter(x=>x.date).length,review=all.filter(x=>!x.date||String(x.state||'').includes('Revisión manual')||String(x.state||'').toLowerCase().includes('error')||String(x.state||'').toLowerCase().includes('no reconocido')).length;

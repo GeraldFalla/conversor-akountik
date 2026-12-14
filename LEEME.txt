@@ -34,7 +34,7 @@ AJUSTE ZIONS BANK (octubre 2026)
 - Extrae el consecutivo BOOK/XFER como referencia sin alterar el exportador general.
 
 AJUSTE MULTIMONEDA (diciembre 2026):
-- Cuando un PDF trae cuentas en distintas monedas (p. ej. EUR y USD), la exportación Akountik genera un archivo por moneda (Akountik_Extractos_EUR.xls, Akountik_Extractos_USD.xls). Aplica a los lectores que leen la moneda: Citibank Account Inquiry y Santander International.
+- Cuando un PDF trae cuentas en distintas monedas (p. ej. EUR y USD), la exportación Akountik genera un archivo por moneda (Akountik_Extractos_EUR.xls, Akountik_Extractos_USD.xls). Citibank Account Inquiry y Santander International leen la moneda por fila. Para todos los demás bancos, el PDF se divide por los encabezados de cuenta que indican moneda (Moneda/Divisa/Currency/IBAN/Cuenta N°) y cada sección se lee con el mismo lector; la separación solo se acepta si cantidad, débitos y créditos coinciden con la lectura completa. Si no coinciden, se exporta en un solo archivo y el diagnóstico muestra ALERTA MULTIMONEDA.
 - Los caracteres no compatibles con Akountik (€, comillas tipográficas, guiones largos) se convierten en vez de bloquear la exportación.
 - El diagnóstico .txt vuelve a tener saltos de línea reales.
 - Se eliminó check.js (copia desactualizada del script).
