@@ -785,7 +785,19 @@ function parseZions(lines,y){
  return out;
 }
 function parseJPM(lines,y){
- let out=[],cur=null,section='';for(let l of lines){if(/DEPOSITS AND ADDITIONS/i.test(l))section='C';if(/ELECTRONIC WITHDRAWALS|OTHER WITHDRAWALS/i.test(l))section='D';let m=l.match(/^\s*(\d{2}\/\d{2})\s+(.+?)\s+\$?([\d,]+\.\d{2})\s*$/);if(m){let desc=m[2],v=num(m[3]),d=section==='D'||/Debit|Withdrawal|Charge/i.test(desc);cur=make(dateISO(m[1],y),desc,'',d?v:'',d?'':v,'JPMorgan Chase','Detectado');out.push(cur)}else if(cur&&l.trim()&&!/^\*|^Page|^DATE|^AMOUNT/i.test(l))addContinuation(out,l)}return out;
+ // Fechas MM/DD (EE. UU.) -> DD/MM/YYYY. Secciones: depósitos = crédito; retiros, pagos y transferencias = débito.
+ // Totales, saldo diario, comisiones y textos legales cierran la sección para no mezclarse en la descripción.
+ let out=[],cur=null,section='';
+ for(let l of lines){
+  if(/DEPOSITS AND ADDITIONS|^DEPOSITS(?: AND CREDITS)?$/i.test(l)){section='C';cur=null;continue}
+  if(/ELECTRONIC WITHDRAWALS|OTHER WITHDRAWALS|^PAYMENTS & TRANSFERS$|^CHECKS PAID|^WITHDRAWALS(?: AND DEBITS)?$/i.test(l)){section='D';cur=null;continue}
+  if(/^TOTAL |^DAILY (?:ENDING )?BALANCE|^FEES AND CHARGES|^\*START\*|^\*END\*|^IMPORTANT INFORMATION|^IN CASE OF ERRORS/i.test(l)){section='X';cur=null;continue}
+  if(section==='X')continue;
+  let m=l.match(/^\s*(\d{2}\/\d{2})\s+(.+?)\s+\$?([\d,]+\.\d{2})\s*$/);
+  if(m){let desc=m[2].replace(/^\d{2}\/\d{2}\s+/,''),v=num(m[3]),d=section==='D'||/Debit|Withdrawal|Charge/i.test(desc);cur=make(dateISOUS(m[1]+'/'+y,y),desc,(desc.match(/\bTrn:\s*(\S+)/i)||[])[1]||'',d?v:'',d?'':v,'JPMorgan Chase','Detectado');out.push(cur)}
+  else if(cur&&l.trim()&&!/^\*|^Page|^DATE|^AMOUNT/i.test(l))addContinuation(out,l)
+ }
+ return out;
 }
 function parseBogotaPanama(lines,y){
  // Banco de Bogotá Panamá: fechas DD/MM, valor firmado y saldo total.
