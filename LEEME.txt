@@ -47,3 +47,6 @@ AJUSTE JPMORGAN (diciembre 2026):
 - La sección Payments & Transfers se clasifica como débito.
 - Totales, saldo diario, comisiones y textos legales ya no se agregan a la descripción.
 - Se quita la fecha valor duplicada al inicio de la descripción y el número Trn: pasa a la columna Referencia.
+
+AJUSTE BANCO DE BOGOTÁ MIAMI (diciembre 2026):
+- Se aceptan movimientos cuya fecha valor difiere de la fecha de registro (antes se descartaban, p. ej. pagos de préstamo con fecha valor retroactiva). Se usa la fecha de registro (Posting Date).

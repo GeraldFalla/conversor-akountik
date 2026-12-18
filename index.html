@@ -1223,8 +1223,7 @@ function parseBogotaMiami(lines,y){
    if(skip.test(line))continue;
    const m=line.match(rowRx);
    if(m){
-     // Posting Date y Value Date deben coincidir: una sola operación, no dos filas.
-     if(String(m[1])!==String(m[4])||String(m[2]).toUpperCase()!==String(m[5]).toUpperCase()||String(m[3])!==String(m[6]))continue;
+     // Se usa Posting Date; Value Date puede ser anterior (p. ej. pagos de préstamo con fecha valor retroactiva).
      const date=toDate(m[1],m[2],m[3]);
      const tail=m[7];
      const tokens=[...tail.matchAll(moneyRx)];
