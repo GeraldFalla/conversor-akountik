@@ -50,3 +50,7 @@ AJUSTE JPMORGAN (diciembre 2026):
 
 AJUSTE BANCO DE BOGOTÁ MIAMI (diciembre 2026):
 - Se aceptan movimientos cuya fecha valor difiere de la fecha de registro (antes se descartaban, p. ej. pagos de préstamo con fecha valor retroactiva). Se usa la fecha de registro (Posting Date).
+
+AJUSTE SANTANDER USA (diciembre 2026):
+- Repara fechas con espacios alrededor del guion (1 1 -1 3 -> 11-13) y textos con letras separadas (Ba la nce) para leer el saldo inicial.
+- Las líneas de continuación se agregan a la descripción.

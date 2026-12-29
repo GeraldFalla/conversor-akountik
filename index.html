@@ -731,22 +731,28 @@ function parseSantanderInternational(lines,y){
 function parseSantander(lines,y){
  // Santander USA: PDF.js puede separar caracteres dentro de fechas e importes
  // ("1 0-09", "$2 95,3 92 .69"). Reparar solo tokens numéricos.
- const fix=s=>String(s||'').replace(/(?<=\d)\s+(?=\d)/g,'').replace(/\s+([,.])/g,'$1').replace(/([,.])\s+/g,'$1').replace(/\s+/g,' ').trim();
- const out=[]; let previous=null;
+ const fix=s=>String(s||'').replace(/(?<=\d)\s+(?=\d)/g,'').replace(/(?<=\d)\s*-\s*(?=\d)/g,'-').replace(/\s+([,.])/g,'$1').replace(/([,.])\s+/g,'$1').replace(/\s+/g,' ').trim();
+ const out=[]; let previous=null, last=null;
  for(const raw of lines){
    const l=fix(raw);
-   const opening=l.match(/Beginning Balance\s+\$?([\d,]+\.\d{2})/i);
-   if(opening){previous=num(opening[1]);continue;}
+   // Algunos PDF también separan letras ("Ba la nce"): se compara sin espacios.
+   const tight=l.replace(/\s+/g,'');
+   const opening=tight.match(/^(?:\d{1,2}-\d{2})?BeginningBalance\$?([\d,]+\.\d{2})$/i);
+   if(opening){previous=num(opening[1]);last=null;continue;}
    const m=l.match(/^([0-1]?\d)-(\d{2})\s+(.+?)\s+\$?([\d,]+\.\d{2})\s+\$?([\d,]+\.\d{2})\s*$/i);
-   if(!m)continue;
+   if(!m){
+     if(/^(?:\d{1,2}-\d{2})?EndingBalance/i.test(tight))last=null;
+     else if(last&&!/\d[\d,]*\.\d{2}/.test(l))last.desc=clean(last.desc+' '+l); // continuación de la descripción
+     continue;
+   }
    const desc=clean(m[3]);
-   if(/^(Beginning Balance|Ending Balance)/i.test(desc))continue;
+   if(/^(BeginningBalance|EndingBalance)/i.test(desc.replace(/\s+/g,''))){last=null;continue;}
    const amount=num(m[4]), balance=num(m[5]);
    if(amount==null||balance==null)continue;
    const isCredit=previous==null ? /WIRE IN|DEPOSIT|CREDIT/i.test(desc) : balance>previous;
    const month=Number(m[1]),day=Number(m[2]);
    const date=`${String(day).padStart(2,'0')}/${String(month).padStart(2,'0')}/${y}`;
-   out.push(make(date,desc,'',isCredit?'':amount,isCredit?amount:'','Santander','Detectado'));
+   last=make(date,desc,'',isCredit?'':amount,isCredit?amount:'','Santander','Detectado');out.push(last);
    previous=balance;
  }
  return out;
