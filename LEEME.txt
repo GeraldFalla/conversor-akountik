@@ -54,3 +54,6 @@ AJUSTE BANCO DE BOGOTÁ MIAMI (diciembre 2026):
 AJUSTE SANTANDER USA (diciembre 2026):
 - Repara fechas con espacios alrededor del guion (1 1 -1 3 -> 11-13) y textos con letras separadas (Ba la nce) para leer el saldo inicial.
 - Las líneas de continuación se agregan a la descripción.
+
+AJUSTE CITIBANK ACCOUNT INQUIRY (diciembre 2026):
+- Los importes negativos se clasifican como débitos (antes todos salían como créditos porque se perdía el signo).

@@ -598,7 +598,7 @@ function parseCitiAccountInquiry(lines,y){
  for(let i=0;i<lines.length;i++){
   const line=clean(lines[i]),m=line.match(rowRx);
   if(!m)continue;
-  const amountToken=m[6],signed=num(amountToken);
+  const amountToken=m[6],abs=num(amountToken),signed=abs==null?null:(/^\s*-/.test(amountToken)?-abs:abs); // num() devuelve valor absoluto
   if(signed===null||signed===0)continue;
   const continuation=[];
   for(let j=i+1;j<lines.length;j++){
